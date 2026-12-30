@@ -1,0 +1,23 @@
+{
+  // Nombre del proyecto: define la dirección final (juti.TU-CUENTA.workers.dev)
+  "name": "juti",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+
+  // Todo lo que está en /public se sirve tal cual. Estos archivos no gastan cupo.
+  "assets": { "directory": "./public" },
+
+  // SALA: una por sesión en vivo. PANEL: uno solo, guarda las sesiones cargadas.
+  "durable_objects": {
+    "bindings": [
+      { "name": "SALA", "class_name": "Sala" },
+      { "name": "PANEL", "class_name": "Panel" }
+    ]
+  },
+
+  // Obligatorio en el plan gratuito: los dos guardan sus datos en SQLite. No borres estas líneas.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Sala"] },
+    { "tag": "v2", "new_sqlite_classes": ["Panel"] }
+  ]
+}

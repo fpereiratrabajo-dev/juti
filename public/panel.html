@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panel de Juti</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/estilos.css">
+  <link rel="stylesheet" href="/panel.css">
+</head>
+<body class="panel">
+  <form id="ingreso" class="tarjeta" hidden>
+    <h1>Panel de Juti</h1>
+    <label for="clave">Clave</label>
+    <input id="clave" type="password" required autocomplete="current-password">
+    <p id="error" class="error" role="alert"></p>
+    <button class="principal">Entrar</button>
+  </form>
+  <p id="problema" class="tarjeta" role="alert" hidden></p>
+
+  <main id="panel" hidden>
+    <div class="cabeza"><h1>Panel de Juti</h1><button id="salir">Salir</button></div>
+    <p class="bajada">Los cambios se guardan solos.</p>
+    <div class="fila" id="lista-sesiones"></div>
+    <div class="hoja">
+      <div class="datos-sesion">
+        <label>Nombre de la sesión <input id="s-titulo" maxlength="60" autocomplete="off"></label>
+        <label>Código para entrar <input id="s-codigo" maxlength="20" autocomplete="off" autocapitalize="characters" aria-describedby="s-error"></label>
+        <p id="s-error" class="falta" role="alert"></p>
+      </div>
+      <div class="fila">
+        <a id="presentar" class="fuerte" target="_blank" rel="noopener">Presentar</a>
+        <a id="moderar" class="suave" target="_blank" rel="noopener">Moderar</a>
+        <button id="s-duplicar" class="suave">Duplicar sesión</button>
+        <button id="s-borrar" class="suave">Borrar sesión</button>
+        <span id="guardado" role="status"></span>
+      </div>
+      <p id="bloqueo" class="ayuda"></p>
+      <div class="editor">
+        <div>
+          <h2>Preguntas</h2>
+          <ol id="lista-preguntas"></ol>
+          <label>Agregar pregunta <select id="agregar"></select></label>
+        </div>
+        <div id="ficha"></div>
+      </div>
+      <label>Palabras bloqueadas en esta sesión <input id="s-bloqueadas" maxlength="1000" autocomplete="off" placeholder="Separadas por comas"></label>
+      <div class="resultados">
+        <h2>Resultados</h2>
+        <div class="fila" id="acciones" hidden>
+          <label>Presentación <select id="corrida"></select></label>
+          <button id="bajar" class="fuerte">Descargar Excel</button>
+          <button id="actualizar" class="suave">Actualizar</button>
+          <button id="borrar-corrida" class="suave">Borrar estos resultados</button>
+          <label class="linea"><input type="checkbox" id="con-detalle" checked> Incluir el detalle de cada respuesta</label>
+        </div>
+        <p id="resumen" class="ayuda" role="status"></p>
+        <div id="tablas"></div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/panel.js"></script>
+</body>
+</html>

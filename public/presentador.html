@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Presentador</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body class="proyeccion">
+  <form id="ingreso" class="tarjeta" hidden>
+    <h1>Presentar</h1>
+    <label for="clave">Clave</label>
+    <input id="clave" type="password" required autocomplete="current-password">
+    <p id="error" class="error" role="alert"></p>
+    <button class="principal">Entrar</button>
+  </form>
+  <p id="problema" class="tarjeta" role="alert" hidden></p>
+
+  <div id="escenario" hidden>
+    <header><span class="logo">Juti</span><strong id="titulo"></strong><span id="avance"></span></header>
+    <p id="aviso" role="status" hidden>Se cortó la conexión. Estamos reconectando…</p>
+    <main id="pantalla"></main>
+    <footer>
+      <div id="acceso"><span id="direccion"></span> <span>Código <strong id="codigo"></strong></span></div>
+      <div id="contador"></div>
+      <div class="controles">
+        <button id="reiniciar" class="secundario">Volver a empezar</button>
+        <button id="avanzar" class="principal"></button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/lib/qrcode.js"></script>
+  <script type="module" src="/presentador.js"></script>
+</body>
+</html>

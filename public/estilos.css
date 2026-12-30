@@ -1,0 +1,154 @@
+@font-face { font-family: "Gabarito"; font-weight: 800; font-display: swap; src: url("/lib/gabarito.woff2") format("woff2"); }
+/* Para cambiar la identidad visual alcanza con tocar estas variables. */
+:root {
+  --tinta: #1b2430;
+  --suave: #596474;
+  --fondo: #ffffff;
+  --linea: #d9dee5;
+  --marca: #0a5f5a;
+  --gradiente: linear-gradient(135deg, #0a5f5a, #0f7a4a 48%, #a3dc4a);
+  --error: #b3261e;
+  /* Un color por opción. La letra (A, B, C…) acompaña siempre: nunca depende solo del color. */
+  --op0: #0a6b5c;
+  --op1: #b8480b;
+  --op2: #1f4fd8;
+  --op3: #8a2f86;
+  --op4: #6b5a00;
+  --op5: #475569;
+}
+.op0 { --color: var(--op0); } .op1 { --color: var(--op1); } .op2 { --color: var(--op2); }
+.op3 { --color: var(--op3); } .op4 { --color: var(--op4); } .op5 { --color: var(--op5); }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { font: 1.0625rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); background: var(--fondo); min-height: 100dvh; }
+h1 { font-size: 1.6rem; line-height: 1.2; text-wrap: balance; }
+header { display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--linea); }
+header span, .nota { color: var(--suave); }
+button, input { font: inherit; border-radius: 10px; min-height: 48px; }
+button { cursor: pointer; border: 0; padding: .6rem 1.2rem; }
+:focus-visible { outline: 3px solid var(--marca); outline-offset: 3px; }
+.principal { background: var(--marca); color: #fff; font-weight: 600; }
+.secundario { background: transparent; color: var(--suave); }
+.error { color: var(--error); }
+#aviso { background: #fff3d6; padding: .6rem 1.25rem; }
+
+.tarjeta { display: grid; gap: .8rem; max-width: 24rem; margin: 12dvh auto 0; padding: 0 1.25rem; }
+.tarjeta input { width: 100%; border: 1px solid #8792a2; padding: .5rem .8rem; }
+
+.letra { flex: none; display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: 6px; background: var(--color); color: #fff; font-weight: 700; }
+.reloj { font-weight: 700; font-variant-numeric: tabular-nums; }
+.reloj:empty { display: none; }
+
+.barras { list-style: none; padding: 0; display: grid; gap: 1.1rem; }
+.barra-linea { display: flex; align-items: center; gap: .7rem; margin-bottom: .4rem; }
+.barra-texto { flex: 1; }
+.barra-valor { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pista { height: .8em; background: #eef1f5; border-radius: 4px; overflow: hidden; }
+.relleno { height: 100%; width: 0; background: var(--color); transition: width .5s ease-out; }
+.apagada .letra, .apagada .relleno { opacity: .4; }
+
+/* Celular */
+.celular main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.25rem; display: grid; gap: 1.1rem; }
+.opciones { display: grid; gap: .7rem; }
+.opcion { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 60px; text-align: left; color: var(--tinta); background: #fff; border: 2px solid var(--linea); }
+.opcion:hover:enabled { border-color: var(--color); }
+.opcion:disabled { cursor: default; opacity: .5; }
+.opcion[aria-pressed="true"] { opacity: 1; border-color: var(--color); box-shadow: inset 0 0 0 1px var(--color); font-weight: 600; }
+
+/* Pantalla que se proyecta: todo crece con el ancho disponible */
+.proyeccion #escenario { min-height: 100dvh; display: grid; grid-template-rows: auto auto 1fr auto; font-size: clamp(1.05rem, 1.7vw, 2rem); }
+.proyeccion #escenario > main { grid-row: 3; align-self: center; width: 100%; max-width: 80rem; margin: 0 auto; padding: 2rem 4vw; display: grid; gap: 1.4em; }
+.proyeccion #escenario h1 { font-size: clamp(1.8rem, 3.6vw, 4.2rem); }
+.proyeccion footer { grid-row: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 2rem; padding: 1rem 1.25rem; border-top: 1px solid var(--linea); font-size: clamp(1rem, 1.2vw, 1.4rem); }
+.controles { display: flex; gap: .5rem; margin-left: auto; }
+.ingreso-sala { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3vw; }
+.qr { width: min(46vh, 80vw); }
+.qr svg { display: block; width: 100%; height: auto; }
+.codigo-grande { font-size: clamp(2.6rem, 6vw, 7rem); font-weight: 800; line-height: 1.1; color: var(--marca); }
+
+.previa-contador { margin-top: .8em; font-size: 1.25em; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) { .relleno { transition: none; } }
+/* Tipos de pregunta nuevos */
+.nube { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .1em 1.1em; line-height: 1.15; min-height: 9em; align-content: center; }
+.palabra { color: var(--color); font-weight: 700; transition: font-size .6s ease-out; }
+.palabra.mia { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .15em; }
+.escala { display: grid; grid-template-columns: auto 1fr; gap: 5%; align-items: center; }
+.promedio strong { display: block; font-size: 5.5em; line-height: 1; color: var(--marca); font-variant-numeric: tabular-nums; }
+.promedio span, .puntas { color: var(--suave); }
+.columnas { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4%; text-align: center; }
+.tubo { height: 8em; display: flex; align-items: flex-end; background: #eef1f5; border-radius: 6px; overflow: hidden; margin: .3em 0; }
+.nivel { width: 100%; height: 0; background: var(--marca); transition: height .5s ease-out; }
+.columna.mia .nivel { background: var(--op1); }
+.pct { font-variant-numeric: tabular-nums; }
+.puntas { display: flex; justify-content: space-between; gap: 1em; margin-top: .3em; }
+.tarjetas { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; min-height: 11em; align-content: start; }
+.tarjetas li { background: #e2f2e4; border-radius: 10px; padding: .8em 1em; overflow-wrap: anywhere; }
+.vacio { color: var(--suave); }
+.ranking { list-style: none; padding: 0; display: grid; gap: .55em; }
+.ranking li { display: flex; align-items: center; gap: .9em; background: #eef1f5; border-radius: 10px; padding: .5em 1em; }
+.ranking li:first-child { font-size: 1.25em; }
+.ranking .nombre { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.ranking .puesto { width: 1.4em; font-weight: 800; }
+.ranking .puntos { font-variant-numeric: tabular-nums; }
+.ranking .mia { background: var(--marca); color: #fff; }
+.celular .escala { grid-template-columns: 1fr; gap: 1rem; }
+.celular .promedio strong { font-size: 3.4rem; }
+.celular .nube { min-height: 0; font-size: .9rem; }
+.valores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; }
+.valores button { min-height: 60px; padding: 0; font-size: 1.3rem; font-weight: 700; background: #fff; color: var(--tinta); border: 2px solid var(--linea); }
+.valores button[aria-pressed="true"] { background: var(--marca); border-color: var(--marca); color: #fff; }
+.valores button:disabled { cursor: default; }
+.envio { display: grid; gap: .7rem; }
+.envio input, .envio textarea, .tarjeta input { font: inherit; width: 100%; color: var(--tinta); background: #fff; border: 1px solid #8792a2; border-radius: 10px; padding: .6rem .8rem; }
+.enviadas { display: flex; flex-wrap: wrap; gap: .4rem; }
+.enviadas span { background: #e2f2e4; border-radius: 6px; padding: .2rem .6rem; font-weight: 600; }
+.puesto-grande { font-size: 3.6rem; font-weight: 800; line-height: 1; color: var(--marca); }
+@media (prefers-reduced-motion: reduce) { .palabra, .nivel { transition: none; } }
+
+/* Escala con imágenes */
+.valor { display: grid; justify-items: center; gap: .15em; }
+.valor img { display: block; width: 3em; height: 3em; }
+.celular .columnas .valor img { width: 2.4rem; height: 2.4rem; }
+.celular .columnas .valor b { font-size: .75rem; }
+.valores .valor img { width: 2.6rem; height: 2.6rem; }
+.valores.lista { grid-template-columns: 1fr; }
+.valores.lista .valor { display: flex; align-items: center; gap: 1rem; padding: 0 1rem; font-size: 1.0625rem; }
+.valores button:has(img):disabled { opacity: .45; }
+.valores button:has(img)[aria-pressed="true"] { opacity: 1; background: #e2f2e4; color: var(--tinta); }
+.celular .columnas { gap: 6px; }
+.celular .columnas .valor b { font-size: .7rem; }
+
+.miniatura { width: 2.4em; height: 2.4em; object-fit: contain; border-radius: 4px; flex: none; }
+.valor img { object-fit: contain; }
+.proyeccion .barras:has(li:nth-child(5)) { font-size: .82em; gap: .6em; }
+.proyeccion .barras:has(.miniatura) { gap: .5em; }
+.proyeccion .barras:has(.miniatura) .miniatura { width: 2em; height: 2em; }
+
+/* ---------- Identidad de Juti: gradiente y tipografía ---------- */
+h1, h2, .logo, .codigo-grande, .promedio strong, .puesto-grande, .palabra { font-family: "Gabarito", system-ui, sans-serif; font-weight: 800; }
+.logo { font-size: 1.7rem; line-height: 1; }
+body { color: var(--tinta); }
+/* El gradiente queda fijo: no se estira ni se corta cuando la página es larga. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--gradiente); }
+body > .tarjeta { background: #fff; border-radius: 16px; padding: 1.5rem; margin: 12dvh auto 0; width: min(24rem, calc(100% - 32px)); }
+header { align-items: center; justify-content: flex-start; border: 0; }
+header #titulo { flex: 1; overflow-wrap: anywhere; }
+
+/* Celular: todo sobre una tarjeta blanca */
+.celular header, .celular header span { color: #fff; }
+.celular main { background: #fff; border-radius: 18px; width: calc(100% - 24px); margin: .4rem auto 1.5rem; }
+.celular main .tarjeta { margin: 0; padding: .5rem 0; max-width: none; }
+
+/* Proyección: barras blancas arriba y abajo, gradiente en el medio */
+.proyeccion #escenario header, .proyeccion footer { background: #fff; }
+.proyeccion #escenario header .logo { color: var(--marca); font-size: 1.5em; }
+.proyeccion #escenario > main { color: #fff; }
+.proyeccion #escenario > main.blanca { background: #fff; color: var(--tinta); border-radius: 22px; width: calc(100% - 6vw); padding: 1.3rem 3vw; margin-block: .9rem; gap: 1em; }
+.proyeccion .blanca .barras { gap: .85em; }
+.proyeccion .blanca .barras:has(li:nth-child(5)) { gap: .45em; }
+.proyeccion #escenario > main:not(.blanca) > h1 { text-align: center; }
+.proyeccion .codigo-grande { color: #fff; }
+.ingreso-sala { justify-content: space-between; }
+.qr { background: #fff; border-radius: 22px; padding: 1.2vw; width: min(48vh, 80vw); }
