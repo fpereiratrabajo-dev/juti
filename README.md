@@ -2,7 +2,15 @@
 
 Encuestas y trivias en vivo: un panel para cargar sesiones, una pantalla para proyectar, una de moderación y una vista de celular. Corre en el plan gratuito de Cloudflare.
 
-## Publicarlo por primera vez
+## Publicarlo desde el navegador, sin instalar nada
+
+1. Subí a un repositorio privado de GitHub las carpetas `src`, `public` y `pruebas`, y los archivos sueltos. No subas `node_modules`, `.wrangler` ni `.dev.vars`.
+2. En Cloudflare, **Workers & Pages**, **Create application**, **GitHub**, elegí el repositorio y publicá.
+3. En **Settings**, **Variables and Secrets**, agregá `CLAVE_PANEL` con el tipo **Secret**.
+
+Para actualizarlo, subí los archivos nuevos al mismo repositorio. Cloudflare publica solo. Las sesiones, los resultados y la clave se conservan.
+
+## Publicarlo desde la terminal
 
 Necesitás [Node.js](https://nodejs.org) 22.19 o superior (la versión LTS que ofrece la página sirve) y una cuenta gratuita de [Cloudflare](https://dash.cloudflare.com/sign-up). Abrí una terminal **en esta carpeta** y corré, de a uno:
 
@@ -26,11 +34,17 @@ En Windows, si PowerShell dice que la ejecución de scripts está deshabilitada,
 
 1. **Panel** (`/panel`): cargá la sesión. Se guarda sola.
 2. **Presentar**: se abre la pantalla con el QR. **La sala abre recién en este momento**: antes, la gente que entra ve un aviso.
-3. **Moderar**: abrilo en otra computadora o en un celular, nunca en la pantalla que se proyecta.
+3. **Controlar y moderar**: desde el panel, en el recuadro "En vivo". Proyectá solo la ventana de la presentación, no toda la pantalla. También se puede abrir en otro dispositivo.
 4. Avanzá con el botón, la flecha derecha o un control de presentaciones.
 5. **Resultados**: en el panel, con descarga a Excel. Cada presentación queda guardada por separado.
 
-Para cambiar preguntas no hace falta volver a publicar. Si editás una sesión en curso, el cambio aparece en la próxima presentación.
+Para cambiar preguntas no hace falta volver a publicar. En la previa los cambios se toman al momento. Si la sesión ya empezó, aparecen en la próxima presentación.
+
+## Tiempo y puntaje
+
+- Cualquier pregunta puede tener tiempo. Con tiempo, la ronda se cierra sola y no se puede cerrar antes. Sin tiempo, la cerrás vos.
+- Cada trivia acertada suma 100 puntos. Si dos personas empatan, gana la que tardó menos en sus respuestas correctas.
+- Si la sesión tiene alguna trivia, en el panel elegís: sin ranking, solo al final, o después de cada trivia y al final. Sin ranking, no se pide apodo.
 
 ## Probarlo en tu compu, sin publicar
 
@@ -75,6 +89,7 @@ El límite que manda es de 100.000 por día, tanto en solicitudes como en filas 
 | `src/acceso.js` | La clave y el ingreso |
 | `src/panel.js` | Guarda las sesiones cargadas |
 | `src/sala.js` | La sesión en vivo: respuestas, ranking, moderación y resultados |
+| `public/mesa.js` | El control en vivo y la moderación |
 | `src/filtro.js` | Palabras bloqueadas |
 | `public/modelo.js` | Qué es una sesión y cuándo está completa |
 | `public/estilos.css` | Gradiente, colores y tamaños (variables al principio) |
