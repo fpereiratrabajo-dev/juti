@@ -15,32 +15,65 @@ export function crear(etiqueta, clase, texto) {
  * Cada reintento espera más y suma un tiempo al azar: si se corta el wifi de todo
  * un auditorio, 3.000 celulares no vuelven a entrar en el mismo instante.
  */
-export function conectar(ruta, { alAbrir, alRecibir, alCortar, alRechazar }) {
-  let ws, latido, intentos = 0, terminado = false;
+export function conectar(ruta, { alRecibir, alCortar, alRechazar, latidoMs = 40000 }) {
+  let ws, latido, respondio, intentos = 0, terminado = false;
 
   function abrir() {
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${ruta}`);
+    const este = ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${ruta}`);
     ws.onopen = () => {
-      latido = setInterval(() => ws.readyState === 1 && ws.send("ping"), 40000);
-      alAbrir?.();
+      respondio = true;
+      latido = setInterval(() => {
+        // Si el pulso anterior no volvió, la conexión está muerta aunque parezca abierta.
+        if (!respondio) return perdida(este);
+        respondio = false;
+        if (ws.readyState === 1) ws.send("ping");
+      }, latidoMs);
     };
     ws.onmessage = ({ data }) => {
       intentos = 0;
+      respondio = true;
       if (data !== "pong") alRecibir(JSON.parse(data));
     };
     ws.onclose = ({ code }) => {
+      if (code < 4001 || code > 4006) return perdida(este);
       clearInterval(latido);
-      if (terminado) return;
-      if (code >= 4001 && code <= 4006) { terminado = true; return alRechazar(code); }
-      alCortar?.();
-      const espera = Math.min(15000, 1000 * 2 ** intentos++);
-      setTimeout(abrir, espera / 2 + Math.random() * espera);
+      if (!terminado) { terminado = true; alRechazar(code); }
     };
   }
+  function perdida(cual) {
+    if (cual !== ws || terminado) return;
+    clearInterval(latido);
+    ws.onmessage = ws.onclose = null;
+    ws.close();
+    ws = { readyState: 3, close() {} };
+    alCortar?.();
+    const espera = Math.min(15000, 1000 * 2 ** intentos++);
+    setTimeout(() => terminado || abrir(), espera / 2 + Math.random() * espera);
+  }
+  const enviar = (m) => ws.readyState === 1 && (ws.send(JSON.stringify(m)), true);
+  const alVolver = () => { if (!document.hidden) enviar({ tipo: "estado" }); };
+  document.addEventListener("visibilitychange", alVolver); // al volver a la pestaña, se pone al día
   abrir();
 
-  return { enviar: (m) => ws.readyState === 1 && (ws.send(JSON.stringify(m)), true) };
+  return { enviar, cerrar() { terminado = true; clearInterval(latido); document.removeEventListener("visibilitychange", alVolver); ws.close(); } };
 }
+
+/** Reloj con barra. Devuelve el elemento y cómo frenarlo. */
+export function crearReloj(restanteMs, duracionMs) {
+  const caja = crear("div", "reloj"), numero = crear("strong"), pista = crear("div", "reloj-pista"), barra = crear("div");
+  pista.append(barra);
+  caja.append(numero, pista);
+  caja.setAttribute("role", "timer");
+  const frenar = cuentaRegresiva(restanteMs, (s) => {
+    numero.textContent = s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s);
+    barra.style.width = `${Math.min(100, (s * 1000 / duracionMs) * 100)}%`;
+    caja.classList.toggle("apura", s <= 5);
+  });
+  return { caja, frenar };
+}
+export const personas = (n) => (n === 1 ? "1 persona" : `${n.toLocaleString("es-AR")} personas`);
+export const contar = (n, uno, varios) => `${n.toLocaleString("es-AR")} ${n === 1 ? uno : varios}`;
+export const enSegundos = (ms) => `${(ms / 1000).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 
 /** Cuenta regresiva. Devuelve una función para frenarla. */
 export function cuentaRegresiva(ms, alCambiar) {
@@ -56,8 +89,16 @@ export function cuentaRegresiva(ms, alCambiar) {
  * Si todavía no llegó, muestra la pregunta sin imágenes y avisa cuando estén.
  */
 const paquetes = {};
+/** Imagen de fondo de la sesión, con un velo oscuro para que las letras blancas se lean siempre. */
+let fondoActual = "";
+function ponerFondo(imagen) {
+  if (imagen === fondoActual) return;
+  fondoActual = imagen;
+  if (imagen) document.body.style.setProperty("--foto", `linear-gradient(rgb(0 0 0 / .5), rgb(0 0 0 / .5)), url("${imagen}")`);
+  else document.body.style.removeProperty("--foto");
+}
 export function ponerImagenes(m, alLlegar) {
-  if (!m.paquete) return;
+  if (!m.paquete) return ponerFondo("");
   const guardado = paquetes[m.paquete];
   if (!guardado) {
     paquetes[m.paquete] = "bajando";
@@ -66,6 +107,7 @@ export function ponerImagenes(m, alLlegar) {
       .then((p) => { paquetes[m.paquete] = p; alLlegar(); })
       .catch(() => { delete paquetes[m.paquete]; }); // se vuelve a intentar con el próximo cambio
   }
+  if (typeof guardado === "object") ponerFondo(guardado._fondo);
   const lista = typeof guardado === "object" && m.pregunta && guardado[m.pregunta.id];
   if (!lista) return;
   if (m.pregunta.valores) m.pregunta.valores.forEach((v, i) => { v.imagen = lista[i]; });

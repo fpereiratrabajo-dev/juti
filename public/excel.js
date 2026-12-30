@@ -61,8 +61,8 @@ export function armarExcel(s, conDetalle) {
   if (ideas.length > 1 || !hojas.length) hojas.push({ nombre: "Ideas", anchos: [6, 44, 64, 14], filas: ideas });
   if (conDetalle && s.detalle.length) {
     const hora = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "medium", hourCycle: "h23" });
-    hojas.push({ nombre: "Detalle", anchos: [13, 20, 6, 44, 20, 44, 9], filas: [["Participante", "Fecha y hora", "N.º", "Pregunta", "Tipo", "Respuesta", "Puntos"],
-      ...s.detalle.map(([quien, cuando, i, valor, puntos]) => [quien, hora.format(cuando), i + 1, s.preguntas[i].texto, TIPOS[s.preguntas[i].tipo], valor, puntos ?? ""])] });
+    hojas.push({ nombre: "Detalle", anchos: [13, 20, 6, 44, 20, 44, 9, 13], filas: [["Participante", "Fecha y hora", "N.º", "Pregunta", "Tipo", "Respuesta", "Puntos", "Tardó (seg.)"],
+      ...s.detalle.map(([quien, cuando, i, valor, puntos, tiempo]) => [quien, hora.format(cuando), i + 1, s.preguntas[i].texto, TIPOS[s.preguntas[i].tipo], valor, puntos ?? "", tiempo == null ? "" : Math.round(tiempo / 100) / 10])] });
   }
   return libro(hojas);
 }

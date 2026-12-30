@@ -30,12 +30,16 @@
       </div>
       <div class="fila">
         <a id="presentar" class="fuerte" target="_blank" rel="noopener">Presentar</a>
-        <a id="moderar" class="suave" target="_blank" rel="noopener">Moderar</a>
         <button id="s-duplicar" class="suave">Duplicar sesión</button>
         <button id="s-borrar" class="suave">Borrar sesión</button>
         <span id="guardado" role="status"></span>
       </div>
       <p id="bloqueo" class="ayuda"></p>
+      <section id="en-vivo" hidden>
+        <div class="fila"><h2>En vivo</h2><a id="moderar" target="_blank" rel="noopener">Abrir en otro dispositivo</a></div>
+        <p id="corte" class="falta" role="status"></p>
+        <div id="mesa"></div>
+      </section>
       <div class="editor">
         <div>
           <h2>Preguntas</h2>
@@ -43,6 +47,13 @@
           <label>Agregar pregunta <select id="agregar"></select></label>
         </div>
         <div id="ficha"></div>
+      </div>
+      <label id="caja-ranking" hidden>Ranking de la trivia <select id="s-ranking"></select></label>
+      <div>
+        <h2>Imagen de fondo</h2>
+        <p class="ayuda">Se ve en la pantalla y en los celulares, un poco oscurecida para que se lean los textos. Sin imagen, queda el gradiente.</p>
+        <div class="item" id="fondo"></div>
+        <p id="fondo-error" class="falta" role="alert"></p>
       </div>
       <label>Palabras bloqueadas en esta sesión <input id="s-bloqueadas" maxlength="1000" autocomplete="off" placeholder="Separadas por comas"></label>
       <div class="resultados">

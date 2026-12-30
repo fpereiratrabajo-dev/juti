@@ -3,6 +3,8 @@
  * Lo usan el panel (en el navegador) y el servidor, así los dos aplican las mismas reglas.
  */
 export const TIPOS = { opciones: "Opción múltiple", trivia: "Trivia", nube: "Nube de palabras", escala: "Escala", texto: "Texto abierto" };
+export const RANKING = { no: "Sin ranking", final: "Solo al final", todo: "Después de cada trivia y al final" };
+export const rankingDe = (s) => (s.preguntas.some((q) => q.tipo === "trivia") ? s.ranking ?? "final" : "no"); // sin trivia, nunca hay ranking
 export const MAX_BYTES = 1_500_000; // lo que puede pesar una sesión con todas sus imágenes
 
 const NUBE = (c, y = 0) => `<path transform="translate(0 ${y})" fill="${c}" d="M17 42a10 10 0 0 1 0-20 14 14 0 0 1 27-2 11 11 0 0 1 2 22z"/>`;
@@ -20,7 +22,7 @@ export const id = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b
 const vacios = (n) => Array.from({ length: n }, () => ({ texto: "", imagen: "" }));
 
 export function nuevaPregunta(tipo, datos = {}) {
-  const base = { id: id(), tipo, texto: "" };
+  const base = { id: id(), tipo, texto: "", segundos: 0 };
   if (tipo === "opciones" || tipo === "trivia") base.opciones = vacios(tipo === "trivia" ? 4 : 3);
   if (tipo === "trivia") Object.assign(base, { correcta: 0, segundos: 20 });
   if (tipo === "escala") Object.assign(base, { etiquetas: "numeros", extremos: ["Nada", "Mucho"], valores: vacios(5) });
@@ -48,7 +50,7 @@ export function faltantes(q) {
     if (q.valores.some((v) => !v.texto.trim())) f.push("Poné un texto en los cinco niveles.");
     if (q.etiquetas !== "texto" && q.valores.some((v) => !v.imagen)) f.push("Subí una imagen para cada nivel.");
   }
-  if (q.tipo === "trivia" && !(q.segundos >= 5 && q.segundos <= 120)) f.push("El tiempo tiene que estar entre 5 y 120 segundos.");
+  if (q.segundos && !(q.segundos >= 5 && q.segundos <= 600)) f.push("El tiempo tiene que estar entre 5 y 600 segundos, o vacío.");
   return f;
 }
 export const codigoValido = (c) => /^[A-Z0-9]{3,20}$/.test(c);
@@ -68,14 +70,13 @@ export function limpiar(s) {
     let qid = /^[a-z0-9]{4,20}$/.test(q.id) ? q.id : id();
     if (vistos.has(qid)) qid = id();
     vistos.add(qid);
-    const r = { id: qid, tipo: q.tipo, texto: texto(q.texto, 120) };
+    const r = { id: qid, tipo: q.tipo, texto: texto(q.texto, 120), segundos: Math.max(0, Math.round(Number(q.segundos)) || 0) };
     if (q.tipo === "opciones" || q.tipo === "trivia") {
       r.opciones = (Array.isArray(q.opciones) ? q.opciones : []).slice(0, 6).map(par);
       while (r.opciones.length < 2) r.opciones.push(par());
     }
     if (q.tipo === "trivia") {
       r.correcta = Number.isInteger(q.correcta) && q.correcta >= 0 && q.correcta < r.opciones.length ? q.correcta : 0;
-      r.segundos = Math.round(Number(q.segundos)) || 0;
     }
     if (q.tipo === "escala") {
       r.etiquetas = ["numeros", "texto", "imagenes", "ambas"].includes(q.etiquetas) ? q.etiquetas : "numeros";
@@ -84,5 +85,5 @@ export function limpiar(s) {
     }
     return r;
   });
-  return { id: s.id, titulo: texto(s.titulo, 60), codigo: texto(s.codigo, 20).toUpperCase(), bloqueadas: texto(s.bloqueadas, 1000), preguntas };
+  return { id: s.id, titulo: texto(s.titulo, 60), codigo: texto(s.codigo, 20).toUpperCase(), bloqueadas: texto(s.bloqueadas, 1000), ranking: Object.hasOwn(RANKING, s.ranking) ? s.ranking : "final", fondo: /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(s.fondo) ? s.fondo : "", preguntas };
 }

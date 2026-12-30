@@ -1,7 +1,9 @@
 /** PANEL: donde se cargan las sesiones y se ven los resultados. */
+import { conectar, contar } from "/comun.js";
 import { armarExcel } from "/excel.js";
 import { pedirClave } from "/ingreso.js";
-import { CLIMA, codigoValido, completa, duplicarPregunta, duplicarSesion, faltantes, nuevaPregunta, nuevaSesion, TIPOS } from "/modelo.js";
+import { crearMesa } from "/mesa.js";
+import { CLIMA, codigoValido, completa, duplicarPregunta, duplicarSesion, faltantes, nuevaPregunta, nuevaSesion, RANKING, TIPOS } from "/modelo.js";
 
 const $ = (id) => document.getElementById(id);
 let lista = [], sesion, elegida, datos; // sesiones, la abierta, su pregunta elegida y sus resultados
@@ -39,6 +41,7 @@ function guardarYa() {
     try {
       await pedir(`sesiones/${s.id}`, "PUT", s);
       if (!sinGuardar && s.id === sesion.id) $("guardado").textContent = "Guardado";
+      if (s.id === sesion.id) enVivo?.enviar({ tipo: "actualizar" }); // si está en la previa, toma los cambios
       return true;
     } catch (e) {
       if (s.id === sesion.id) { sinGuardar = true; $("guardado").textContent = `Sin guardar. ${e.message.includes("fetch") ? "No hay conexión." : e.message}`; }
@@ -79,6 +82,8 @@ async function abrir(id) {
   $("guardado").textContent = "";
   $("s-bloqueadas").value = sesion.bloqueadas;
   pintarTodo();
+  pintarFondo();
+  seguirEnVivo();
   await traerResultados();
 }
 async function sumar(nueva) {
@@ -102,6 +107,9 @@ function pintarSesiones() {
   $("s-codigo").title = sesion.presentada ? "Ya se presentó con este código. Para usar otro, duplicá la sesión." : "";
 }
 function pintarLista() {
+  // El ranking solo tiene sentido si hay alguna trivia.
+  $("caja-ranking").hidden = !sesion.preguntas.some((q) => q.tipo === "trivia");
+  $("s-ranking").value = sesion.ranking ?? "final";
   $("lista-preguntas").replaceChildren(...sesion.preguntas.map((q, i) => {
     const b = boton("", () => { elegida = q.id; pintarLista(); pintarFicha(); }, "");
     b.append(`${i + 1}. ${q.texto || "Sin escribir"}`, el("small", { textContent: TIPOS[q.tipo] + (faltantes(q).length ? " · Incompleta" : "") }));
@@ -122,6 +130,35 @@ function revisar() {
   $("bloqueo").textContent = listaParaIr || error ? "" : sesion.preguntas.length ? "Para presentarla, completá las preguntas marcadas como incompletas." : "Para presentarla, agregá al menos una pregunta.";
   if ($("q-falta") && q) $("q-falta").textContent = faltantes(q).join(" ");
 }
+// ---------- En vivo: controlar y moderar sin salir del panel ----------
+let enVivo, codigoEnVivo;
+const pintarMesa = crearMesa($("mesa"), (m) => enVivo?.enviar(m));
+function seguirEnVivo() {
+  const codigo = sesion.presentada ? sesion.codigo : null;
+  if (codigo === codigoEnVivo) return;
+  enVivo?.cerrar();
+  enVivo = null;
+  codigoEnVivo = codigo;
+  $("en-vivo").hidden = true;
+  if (!codigo) return;
+  enVivo = conectar(`/ws/${codigo}/moderador`, {
+    latidoMs: 15000,
+    alRecibir: (m) => { $("en-vivo").hidden = false; $("corte").textContent = ""; pintarMesa(m); },
+    alCortar: () => { $("corte").textContent = "Se cortó la conexión. Estamos reconectando…"; },
+    alRechazar: () => { $("en-vivo").hidden = true; codigoEnVivo = null; },
+  });
+}
+
+// ---------- Imagen de fondo ----------
+function pintarFondo() {
+  const subir = el("label", { className: "subir" }, sesion.fondo ? "Cambiar imagen" : "Subir imagen", el("input", { type: "file", accept: "image/*", ariaLabel: "Subir imagen de fondo", onchange: async (e) => {
+    $("fondo-error").textContent = "";
+    try { sesion.fondo = await achicar(e.target.files[0], 1600, 220_000); guardar(); pintarFondo(); }
+    catch { $("fondo-error").textContent = "No pudimos leer esa imagen. Probá con un JPG o PNG."; }
+  } }));
+  $("fondo").replaceChildren(...(sesion.fondo ? [el("img", { src: sesion.fondo, alt: "Fondo actual", className: "fondo-chico" })] : []), subir,
+    ...(sesion.fondo ? [boton("Volver al gradiente", () => { sesion.fondo = ""; guardar(); pintarFondo(); })] : []));
+}
 const cambio = () => { guardar(); pintarLista(); };
 
 // ---------- Ficha de la pregunta ----------
@@ -140,6 +177,8 @@ function pintarFicha() {
     el("h2", { textContent: TIPOS[q.tipo] }),
     el("label", {}, "Pregunta", texto),
     ...CAMPOS[q.tipo](q),
+    el("label", {}, "Segundos para responder", el("input", { id: "q-segundos", type: "number", min: 5, max: 600, value: q.segundos || "", placeholder: "Sin límite", oninput: (e) => { q.segundos = Number(e.target.value); cambio(); } })),
+    el("p", { className: "ayuda", textContent: "Con tiempo, la ronda se cierra sola al llegar a cero. Vacío, la cerrás vos." }),
     el("p", { id: "q-falta", className: "falta" }),
     el("div", { className: "fila" }, subir, bajar,
       boton("Duplicar", () => { const c = duplicarPregunta(q); sesion.preguntas.splice(i + 1, 0, c); elegida = c.id; cambio(); pintarFicha(); }),
@@ -167,16 +206,20 @@ function renglon(dato, rotulo, { antes = [], conImagen = true, alQuitar } = {}) 
   return fila;
 }
 /** Achica la imagen antes de guardarla: en 3.000 celulares, cada kilobyte cuenta. */
-async function achicar(archivo) {
+async function achicar(archivo, lado = 256, maximo = Infinity) {
   const url = URL.createObjectURL(archivo);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const w = img.naturalWidth || 256, h = img.naturalHeight || 256, r = Math.min(1, 256 / Math.max(w, h));
+    const w = img.naturalWidth || lado, h = img.naturalHeight || lado, r = Math.min(1, lado / Math.max(w, h));
     const lienzo = el("canvas", { width: Math.round(w * r), height: Math.round(h * r) });
     lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
-    return lienzo.toDataURL("image/webp", 0.85);
+    // Baja la calidad de a poco hasta que entre en el máximo.
+    for (let calidad = 0.85; ; calidad -= 0.1) {
+      const datos = lienzo.toDataURL("image/webp", calidad);
+      if (datos.length <= maximo || calidad < 0.3) return datos;
+    }
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -193,7 +236,6 @@ function camposOpciones(q) {
   const partes = [el("div", {}, ...filas)];
   if (esTrivia) partes.unshift(el("p", { className: "ayuda", textContent: "Marcá con el círculo cuál es la correcta." }));
   if (q.opciones.length < 6) partes.push(el("div", { className: "fila" }, boton("Agregar opción", () => { q.opciones.push({ texto: "", imagen: "" }); cambio(); pintarFicha(); })));
-  if (esTrivia) partes.push(el("label", {}, "Segundos para responder", el("input", { id: "q-segundos", type: "number", min: 5, max: 120, value: q.segundos, oninput: (e) => { q.segundos = Number(e.target.value); cambio(); } })));
   return partes;
 }
 const CAMPOS = {
@@ -236,7 +278,7 @@ async function traerResultados(n) {
 function pintarResultados() {
   const hay = datos.corridas.length > 0;
   $("acciones").hidden = !hay;
-  $("resumen").textContent = hay ? `Participaron ${datos.participantes.toLocaleString("es-AR")} personas.` : "Aparecen acá cuando presentes la sesión. Cada respuesta se guarda apenas llega.";
+  $("resumen").textContent = hay ? `${contar(datos.participantes, "persona respondió", "personas respondieron")}.` : "Aparecen acá cuando presentes la sesión. Cada respuesta se guarda apenas llega.";
   $("corrida").replaceChildren(...datos.corridas.map((c) => el("option", { value: c.n, textContent: fecha.format(c.inicio), selected: c.n === datos.elegida })));
   $("tablas").replaceChildren(...(hay ? datos.preguntas : []).map((q) => {
     const filas = datos.resultados[q.id], total = filas.reduce((a, f) => a + f[1], 0);
@@ -264,7 +306,7 @@ conConfirmacion($("borrar-corrida"), async () => {
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !sesion || sinGuardar) return;
   const s = await pedir(`sesiones/${sesion.id}`).catch(() => null);
-  if (s?.id === sesion.id && s.presentada !== sesion.presentada) { sesion.presentada = s.presentada; pintarSesiones(); }
+  if (s?.id === sesion.id && s.presentada !== sesion.presentada) { sesion.presentada = s.presentada; pintarSesiones(); seguirEnVivo(); }
   if (s?.id === sesion.id) traerResultados(datos?.elegida === datos?.corridas[0]?.n ? undefined : datos.elegida);
 });
 
@@ -272,6 +314,8 @@ document.addEventListener("visibilitychange", async () => {
 $("s-titulo").oninput = (e) => { sesion.titulo = lista.find((s) => s.id === sesion.id).titulo = e.target.value; pintarSesiones(); guardar(); };
 $("s-codigo").oninput = (e) => { e.target.value = sesion.codigo = lista.find((s) => s.id === sesion.id).codigo = e.target.value.toUpperCase(); guardar(); };
 $("s-bloqueadas").oninput = (e) => { sesion.bloqueadas = e.target.value; guardar(); };
+$("s-ranking").replaceChildren(...Object.entries(RANKING).map(([value, textContent]) => el("option", { value, textContent })));
+$("s-ranking").onchange = (e) => { sesion.ranking = e.target.value; guardar(); };
 $("s-duplicar").onclick = () => sumar(duplicarSesion(sesion, codigoLibre(sesion.codigo)));
 conConfirmacion($("s-borrar"), async () => {
   clearTimeout(reloj);
@@ -280,17 +324,23 @@ conConfirmacion($("s-borrar"), async () => {
   try { await pedir(`sesiones/${sesion.id}`, "DELETE"); } catch (e) { $("guardado").textContent = e.message; return; }
   lista = lista.filter((s) => s.id !== sesion.id);
   sesion = undefined;
+  enVivo?.cerrar();
+  enVivo = codigoEnVivo = null;
   lista.length ? abrir(lista[0].id) : sumar(nuevaSesion("SESION"));
 });
-// Antes de presentar o moderar, se asegura de que lo último esté guardado.
-for (const id of ["presentar", "moderar"]) {
-  $(id).onclick = async (e) => {
-    if (!$(id).href || !sinGuardar) return;
+// Antes de presentar, se asegura de que lo último esté guardado.
+$("presentar").onclick = async (e) => {
+  if (!$("presentar").href) return;
+  if (sinGuardar) {
     e.preventDefault();
     const pestaña = open("", "_blank"); // se abre ya, porque después el navegador la bloquearía
-    if ((await guardarYa()) && !sinGuardar) pestaña.location = $(id).href; else pestaña.close();
-  };
-}
+    if (!(await guardarYa()) || sinGuardar) return pestaña.close();
+    pestaña.location = $("presentar").href;
+  }
+  sesion.presentada = true;
+  pintarSesiones();
+  seguirEnVivo();
+};
 $("salir").onclick = async () => { await guardarYa(); await pedir("salir", "POST"); location.reload(); };
 $("agregar").replaceChildren(el("option", { value: "", textContent: "Elegí el tipo…" }), ...Object.entries(TIPOS).map(([value, textContent]) => el("option", { value, textContent })));
 $("agregar").onchange = (e) => {

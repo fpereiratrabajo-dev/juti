@@ -37,8 +37,6 @@ button { cursor: pointer; border: 0; padding: .6rem 1.2rem; }
 .tarjeta input { width: 100%; border: 1px solid #8792a2; padding: .5rem .8rem; }
 
 .letra { flex: none; display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border-radius: 6px; background: var(--color); color: #fff; font-weight: 700; }
-.reloj { font-weight: 700; font-variant-numeric: tabular-nums; }
-.reloj:empty { display: none; }
 
 .barras { list-style: none; padding: 0; display: grid; gap: 1.1rem; }
 .barra-linea { display: flex; align-items: center; gap: .7rem; margin-bottom: .4rem; }
@@ -131,7 +129,7 @@ h1, h2, .logo, .codigo-grande, .promedio strong, .puesto-grande, .palabra { font
 .logo { font-size: 1.7rem; line-height: 1; }
 body { color: var(--tinta); }
 /* El gradiente queda fijo: no se estira ni se corta cuando la página es larga. */
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--gradiente); }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background-image: var(--foto, var(--gradiente)); background-position: center; background-size: cover; }
 body > .tarjeta { background: #fff; border-radius: 16px; padding: 1.5rem; margin: 12dvh auto 0; width: min(24rem, calc(100% - 32px)); }
 header { align-items: center; justify-content: flex-start; border: 0; }
 header #titulo { flex: 1; overflow-wrap: anywhere; }
@@ -152,3 +150,15 @@ header #titulo { flex: 1; overflow-wrap: anywhere; }
 .proyeccion .codigo-grande { color: #fff; }
 .ingreso-sala { justify-content: space-between; }
 .qr { background: #fff; border-radius: 22px; padding: 1.2vw; width: min(48vh, 80vw); }
+
+/* ---------- Tiempo ---------- */
+.reloj { display: flex; align-items: center; gap: 1rem; }
+.reloj strong { font-family: "Gabarito", system-ui, sans-serif; font-weight: 800; font-size: 2.2em; line-height: 1; min-width: 1.6em; color: var(--marca); font-variant-numeric: tabular-nums; }
+.reloj-pista { flex: 1; height: .8em; background: #eef1f5; border-radius: 99px; overflow: hidden; }
+.reloj-pista div { height: 100%; border-radius: 99px; background: var(--marca); transition: width 1s linear; }
+.apura strong { color: var(--error); }
+.apura .reloj-pista div { background: var(--error); }
+.tardo { color: var(--suave); min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.tarjetas.muchas { font-size: .82em; gap: .6em; }
+.celular .tarjetas { grid-template-columns: 1fr; min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .reloj-pista div { transition: none; } }

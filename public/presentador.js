@@ -1,5 +1,5 @@
 /** PANTALLA DEL PRESENTADOR: es la que se proyecta. */
-import { conectar, crear, cuentaRegresiva, pintarBarras, pintarEscala, pintarNube, ponerImagenes } from "/comun.js";
+import { conectar, contar, crear, crearReloj, enSegundos, personas, pintarBarras, pintarEscala, pintarNube, ponerImagenes } from "/comun.js";
 import { pedirClave, RECHAZOS, salaDeLaDireccion } from "/ingreso.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,7 @@ let conexion, estado, vistaActual, frenarReloj;
 function empezar() {
   conexion = conectar(`/ws/${encodeURIComponent(codigo)}/presentador`, {
     alRecibir,
+    latidoMs: 15000,
     alCortar: () => { $("aviso").hidden = false; },
     alRechazar: async (n) => {
       $("escenario").hidden = true;
@@ -32,16 +33,18 @@ function alRecibir(m) {
   $("avance").textContent = m.pregunta ? `Pregunta ${m.indice + 1} de ${m.total}` : "";
   $("acceso").hidden = m.fase === "espera";
 
-  const n = (x) => x.toLocaleString("es-AR");
   $("contador").textContent = m.fase === "abierta"
-    ? `${n(m.votos)} ${m.pregunta.tipo === "opciones" ? "votos" : "respuestas"} · ${n(m.conectados)} personas en la sala`
-    : `${n(m.conectados)} personas en la sala`;
+    ? `${m.pregunta.tipo === "opciones" ? contar(m.votos, "voto", "votos") : contar(m.votos, "respuesta", "respuestas")} · ${personas(m.conectados)} en la sala`
+    : `${personas(m.conectados)} en la sala`;
+  // Con tiempo definido no hay botón mientras corre: la ronda se cierra sola.
+  $("avanzar").textContent = m.sigue;
+  $("avanzar").hidden = !m.sigue;
 
   // La estructura se arma una vez por etapa; después solo se actualizan los números.
   const clave = `${m.fase}:${m.indice}:${m.ronda}`;
   if (clave !== vistaActual) { vistaActual = clave; armar(); }
   const previa = pantalla.querySelector(".previa-contador");
-  if (previa) previa.textContent = m.conectados === 1 ? "1 persona en la sala" : `${n(m.conectados)} personas en la sala`;
+  if (previa) previa.textContent = `${personas(m.conectados)} en la sala`;
   $("contador").hidden = Boolean(previa);
   const barras = pantalla.querySelector(".barras");
   if (barras) pintarBarras(barras, m);
@@ -49,7 +52,8 @@ function alRecibir(m) {
   if (nube) pintarNube(nube, m.palabras);
   if (escala) pintarEscala(escala, m);
   if (tarjetas) {
-    tarjetas.replaceChildren(...m.aprobados.slice(-6).map((t) => crear("li", "", t)));
+    tarjetas.replaceChildren(...m.aprobados.map((t) => crear("li", "", t)));
+    tarjetas.classList.toggle("muchas", m.aprobados.length > 6);
     if (!m.aprobados.length) tarjetas.append(crear("p", "vacio", "Las ideas aparecen acá a medida que se aprueban."));
   }
 }
@@ -57,10 +61,8 @@ function alRecibir(m) {
 function armar() {
   frenarReloj?.();
   pantalla.className = ["abierta", "resultados", "ranking"].includes(estado.fase) ? "blanca" : "";
-  const { fase, indice, total, pregunta, restanteMs } = estado;
-  const ultima = indice + 1 >= total;
+  const { fase, pregunta, restanteMs, duracionMs } = estado;
   $("reiniciar").hidden = fase === "espera" || fase === "fin";
-  $("avanzar").textContent = { espera: "Empezar", abierta: "Cerrar ronda", resultados: estado.trivia ? "Ver ranking" : ultima ? "Terminar" : "Siguiente pregunta", ranking: ultima ? "Terminar" : "Siguiente pregunta", fin: "Volver a presentar" }[fase];
 
   if (fase === "espera") {
     const direccion = `${location.origin}/?sala=${codigo}`;
@@ -81,16 +83,16 @@ function armar() {
     const lista = crear("ol", "ranking");
     lista.append(...estado.ranking.map((j) => {
       const li = crear("li", "");
-      li.append(crear("span", "puesto", String(j.puesto)), crear("span", "nombre", j.nombre), crear("span", "puntos", `${j.puntos.toLocaleString("es-AR")} puntos`));
+      li.append(crear("span", "puesto", String(j.puesto)), crear("span", "nombre", j.nombre), crear("span", "puntos", `${j.puntos.toLocaleString("es-AR")} puntos`), crear("span", "tardo", enSegundos(j.tiempo)));
       return li;
     }));
-    return pantalla.replaceChildren(crear("h1", "", "Ranking"), estado.ranking.length ? lista : crear("p", "vacio", "Nadie sumó puntos todavía."));
+    return pantalla.replaceChildren(crear("h1", "", estado.final ? "Ranking final" : "Ranking parcial"), estado.ranking.length ? lista : crear("p", "vacio", "Nadie acertó todavía."));
   }
   const partes = [crear("h1", "", pregunta.texto)];
   if (fase === "abierta" && restanteMs !== null) {
-    const reloj = crear("p", "reloj");
-    frenarReloj = cuentaRegresiva(restanteMs, (s) => { reloj.textContent = `${s} s`; });
-    partes.push(reloj);
+    const reloj = crearReloj(restanteMs, duracionMs);
+    frenarReloj = reloj.frenar;
+    partes.push(reloj.caja);
   }
   partes.push({ opciones: () => crear("ul", "barras"), nube: () => crear("div", "nube"), escala: () => crear("div", "escala"), texto: () => crear("ul", "tarjetas") }[pregunta.tipo]());
   pantalla.replaceChildren(...partes);

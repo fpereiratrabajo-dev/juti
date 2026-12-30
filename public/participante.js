@@ -1,5 +1,5 @@
 /** VISTA DE CELULAR */
-import { conectar, crear, cuentaRegresiva, etiquetaValor, LETRAS, miniatura, pintarBarras, pintarEscala, pintarNube, ponerImagenes } from "/comun.js";
+import { conectar, crear, crearReloj, enSegundos, etiquetaValor, LETRAS, miniatura, pintarBarras, pintarEscala, pintarNube, ponerImagenes } from "/comun.js";
 
 const $ = (id) => document.getElementById(id);
 const pantalla = $("pantalla");
@@ -68,9 +68,10 @@ function alRecibir(m) {
     if (m.mio) mio = m.mio;
     else if (m.ronda !== estado?.ronda) mio = { voto: null, palabras: [], texto: null };
     // Mientras se elige el apodo no se redibuja, para no borrar lo que está escribiendo.
+    const escribiendo = estado && m.ronda === estado.ronda && m.fase === estado.fase && ($("palabra")?.value || $("idea")?.value);
     const eligiendo = $("campo") && estado && m.corrida === estado.corrida;
     estado = m;
-    if (eligiendo) return;
+    if (eligiendo || escribiendo) return;
   } else {
     if (m.indice !== estado.indice) return;
     if (m.mio) mio = m.mio;
@@ -86,13 +87,20 @@ function pintar() {
   $("titulo").textContent = titulo;
   document.title = titulo;
   if (fase === "fin") { $("avance").textContent = ""; return mensaje("¡Gracias por participar!", "Ya podés cerrar esta página."); }
-  if (estado.pideApodo && recordar(claveApodo()) === null) return pedirApodo();
   ponerImagenes(estado, () => { if (["opciones", "escala"].includes(estado.pregunta?.tipo) && !$("campo")) pintar(); });
+  if (estado.pideApodo && recordar(claveApodo()) === null) return pedirApodo();
   const { pregunta } = estado;
   $("avance").textContent = pregunta ? `${indice + 1} de ${total}` : "";
   if (fase === "espera") return mensaje("Ya estás adentro", "La primera pregunta aparece acá cuando arranque la sesión. Tus respuestas se guardan con un número, sin tu nombre.");
   if (fase === "ranking") return pintarRanking();
   const partes = fase === "abierta" ? ABIERTA[pregunta.tipo]() : CERRADA[pregunta.tipo]();
+  if (fase === "abierta" && estado.restanteMs !== null) {
+    // Si se vuelve a dibujar después de responder, el tiempo sigue desde donde estaba.
+    estado.fin ??= performance.now() + estado.restanteMs;
+    const reloj = crearReloj(estado.fin - performance.now(), estado.duracionMs);
+    frenarReloj = reloj.frenar;
+    partes.unshift(reloj.caja);
+  }
   const escribiendo = document.activeElement?.id === "palabra";
   pantalla.replaceChildren(crear("h1", "", pregunta.texto), ...partes);
   if (escribiendo) $("palabra")?.focus();
@@ -102,11 +110,7 @@ const votar = (opcion) => { if (conexion.enviar({ tipo: "voto", indice: estado.i
 
 const ABIERTA = {
   opciones() {
-    const reloj = crear("p", "reloj"), lista = crear("div", "opciones");
-    if (estado.restanteMs !== null) {
-      estado.fin ??= performance.now() + estado.restanteMs;
-      frenarReloj = cuentaRegresiva(estado.fin - performance.now(), (s) => { reloj.textContent = `${s} s`; });
-    }
+    const lista = crear("div", "opciones");
     estado.pregunta.opciones.forEach((texto, i) => {
       const b = crear("button", `opcion op${i}`);
       b.append(crear("span", "letra", LETRAS[i]), ...miniatura(estado.pregunta, i), crear("span", "", texto));
@@ -115,7 +119,7 @@ const ABIERTA = {
       b.onclick = () => votar(i);
       lista.append(b);
     });
-    return [reloj, lista, nota(aviso || (mio.voto === null ? "Elegí una opción." : "Listo, tu voto quedó registrado."))];
+    return [lista, nota(aviso || (mio.voto === null ? "Elegí una opción." : "Listo, tu voto quedó registrado."))];
   },
   escala() {
     const { valores } = estado.pregunta, enLista = valores && !valores[0].ocultarTexto;
@@ -186,13 +190,18 @@ const CERRADA = {
     pintarNube(caja, estado.palabras);
     return [caja];
   },
-  texto: () => [nota("Se cerró la ronda. Las ideas quedan en la pantalla.")],
+  texto() {
+    if (!estado.aprobados.length) return [nota("Se cerró la ronda.")];
+    const lista = crear("ul", "tarjetas");
+    lista.append(...estado.aprobados.map((t) => crear("li", "", t)));
+    return [nota("Se cerró la ronda. Estas son algunas de las ideas."), lista];
+  },
 };
 function pintarRanking() {
-  const { puesto, puntos, jugadores } = estado.miPuesto;
+  const { puesto, puntos, jugadores, tiempo } = estado.miPuesto;
   const caja = crear("div", "tarjeta");
-  if (!puntos) caja.append(crear("h1", "", "Todavía no sumaste puntos"), crear("p", "", "Hay que acertar, y cuanto más rápido, más puntos."));
-  else caja.append(crear("p", "", "Quedaste en el puesto"), crear("p", "puesto-grande", puesto.toLocaleString("es-AR")), crear("p", "", `de ${jugadores.toLocaleString("es-AR")}, con ${puntos.toLocaleString("es-AR")} puntos`));
+  if (!puntos) caja.append(crear("h1", "", "Todavía no sumaste puntos"), crear("p", "", "Cada acierto suma 100 puntos. Si hay empate, gana quien respondió más rápido."));
+  else caja.append(crear("p", "", estado.final ? "Terminaste en el puesto" : "Por ahora vas en el puesto"), crear("p", "puesto-grande", puesto.toLocaleString("es-AR")), crear("p", "", `de ${jugadores.toLocaleString("es-AR")}, con ${puntos.toLocaleString("es-AR")} puntos en ${enSegundos(tiempo)}`));
   pantalla.replaceChildren(caja);
 }
 function mensaje(titulo, detalle) {

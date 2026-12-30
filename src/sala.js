@@ -1,7 +1,7 @@
 /**
  * LA SALA: el servidor de una sesión en vivo. Hay una por código.
  *
- * Recorrido:  espera → abierta → resultados → (ranking, si es trivia) → abierta → ... → fin
+ * Recorrido:  espera → abierta → resultados → (ranking parcial, si quedan más trivias) → abierta → ... → ranking final → fin
  *
  * Tres decisiones que la mantienen dentro del plan gratuito:
  *  1. Hibernación: si nadie hace nada, la sala "se duerme" sin cortar las conexiones.
@@ -14,10 +14,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { bloqueada, clavePalabra } from "./filtro.js";
 import { cerrarCon } from "./acceso.js";
+import { rankingDe } from "../public/modelo.js";
 
 const ESPERA_RESUMEN_MS = 1000;
-const TOLERANCIA_MS = 700; // margen para la respuesta que salió justo antes del cierre
+const TOLERANCIA_MS = 1500; // margen para la respuesta que salió justo antes del cierre
 const MAX_PALABRAS = 3;
+const PUNTOS = 100; // por cada trivia acertada; los empates los define el tiempo
+const MAX_IDEAS = 9; // las que entran en la pantalla
 const INICIAL = { corrida: 1, fase: "espera", indice: -1, cierraEn: null };
 const ESTADOS = { aprobado: "Aprobada", descartado: "Descartada", pendiente: "Sin revisar" };
 
@@ -28,6 +31,7 @@ export class Sala extends DurableObject {
     this.kv = ctx.storage.kv;
     this.sesion = this.kv.get("sesion") ?? null; // la copia que se está presentando
     this.estado = (this.sesion && this.kv.get("estado")) ?? { ...INICIAL };
+    if (this.sesion) this.crearTablas();
     this.ronda = null;   // resumen en memoria de la pregunta actual; se rehace desde el disco
     this.tabla = null;   // ranking en memoria
     this.pendiente = null;
@@ -46,6 +50,9 @@ export class Sala extends DurableObject {
       CREATE TABLE IF NOT EXISTS apodos (corrida INTEGER, participante TEXT, apodo TEXT NOT NULL, PRIMARY KEY (corrida, participante)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS corridas (n INTEGER PRIMARY KEY, inicio INTEGER NOT NULL, preguntas TEXT NOT NULL);
     `);
+    // Las salas creadas con la primera versión no tenían el tiempo de respuesta.
+    const columnas = this.sql.exec("SELECT name FROM pragma_table_info('respuestas')").toArray();
+    if (!columnas.some((c) => c.name === "tiempo")) this.sql.exec("ALTER TABLE respuestas ADD COLUMN tiempo INTEGER");
   }
 
   // ---------- Conexiones ----------
@@ -67,7 +74,7 @@ export class Sala extends DurableObject {
     if (rol === "presentador") this.enviar(servidor, this.vistaPresentador());
     if (rol === "moderador") this.enviar(servidor, this.vistaModerador());
     if (rol === "participante") {
-      this.enviar(servidor, { ...this.vistaPublica(), mio: this.respuestasDe(participante), ...this.puestoDe(participante) });
+      this.enviar(servidor, this.vistaParticipante(participante));
       this.programarResumen();
     }
     return new Response(null, { status: 101, webSocket: cliente });
@@ -80,7 +87,7 @@ export class Sala extends DurableObject {
     if (this.sesion && this.estado.fase !== "espera") return 0; // arrancó mientras esperábamos
     if (error) return error;
     if (this.sesion?.version === sesion.version) return 0;
-    const conImagenes = sesion.preguntas.some((q) => [...(q.opciones ?? []), ...(q.valores ?? [])].some((o) => o.imagen));
+    const conImagenes = Boolean(sesion.fondo) || sesion.preguntas.some((q) => [...(q.opciones ?? []), ...(q.valores ?? [])].some((o) => o.imagen));
     this.sesion = { ...sesion, paquete: conImagenes ? crypto.randomUUID().replaceAll("-", "") : null };
     this.crearTablas();
     this.kv.put("sesion", this.sesion);
@@ -95,8 +102,11 @@ export class Sala extends DurableObject {
     try { m = JSON.parse(crudo); } catch { return; }
     if (!m || typeof m !== "object") return;
     const { rol, participante } = ws.deserializeAttachment();
+    // Quien vuelve a la página o sospecha que se perdió algo, pide cómo está todo ahora.
+    if (m.tipo === "estado") return this.enviar(ws, rol === "presentador" ? this.vistaPresentador() : rol === "moderador" ? this.vistaModerador() : this.vistaParticipante(participante));
     if (rol === "participante") return this.recibir(ws, participante, m);
-    if (rol === "moderador") return this.moderar(m);
+    if (m.tipo === "revisar" || m.tipo === "ocultar") return this.moderar(m);
+    if (m.tipo === "actualizar") return this.cargar(this.sesion.codigo);
     if (m.tipo === "avanzar") this.avanzar(m.desde);
     if (m.tipo === "reiniciar") return this.reiniciar();
   }
@@ -118,8 +128,7 @@ export class Sala extends DurableObject {
     if (m.tipo === "voto" && ["opciones", "trivia", "escala"].includes(q.tipo)) {
       const cantidad = q.tipo === "escala" ? 5 : q.opciones.length;
       if (!Number.isInteger(m.opcion) || m.opcion < 0 || m.opcion >= cantidad) return;
-      let puntos = null;
-      if (q.tipo === "trivia") puntos = m.opcion === q.correcta ? Math.round(500 + 500 * Math.max(0, Math.min(1, (cierraEn - Date.now()) / (q.segundos * 1000)))) : 0;
+      const puntos = q.tipo !== "trivia" ? null : m.opcion === q.correcta ? PUNTOS : 0;
       if (this.guardar(participante, 0, String(m.opcion), { puntos })) { r.conteo[m.opcion]++; r.total++; }
     } else if (m.tipo === "palabra" && q.tipo === "nube") {
       const palabra = String(m.palabra ?? "").trim();
@@ -139,8 +148,8 @@ export class Sala extends DurableObject {
   }
 
   guardar(participante, n, valor, { estado = null, puntos = null } = {}) {
-    return this.sql.exec("INSERT INTO respuestas VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?) ON CONFLICT DO NOTHING RETURNING n",
-      this.estado.corrida, this.pregunta.id, participante, n, valor, estado, puntos, Date.now()).toArray().length === 1;
+    return this.sql.exec("INSERT INTO respuestas (corrida, pregunta, participante, n, valor, estado, puntos, momento, tiempo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING n",
+      this.estado.corrida, this.pregunta.id, participante, n, valor, estado, puntos, Date.now(), this.estado.abiertaEn ? Date.now() - this.estado.abiertaEn : null).toArray().length === 1;
   }
   respuestasDe(participante) {
     const mio = { voto: null, palabras: [], texto: null }, q = this.pregunta;
@@ -189,7 +198,7 @@ export class Sala extends DurableObject {
     const r = this.obtenerRonda();
     if (m.tipo === "revisar" && q.tipo === "texto" && (m.estado === "aprobado" || m.estado === "descartado")) {
       const t = r.textos.get(m.de);
-      if (!t || t.estado !== "pendiente") return this.avisar(); // ya lo resolvió otra persona
+      if (!t || t.estado === m.estado) return this.avisar(); // ya lo resolvió otra persona
       t.estado = m.estado;
       t.orden = Date.now();
       this.sql.exec("UPDATE respuestas SET estado = ?, orden = ? WHERE corrida = ? AND pregunta = ? AND participante = ? AND n = 0", t.estado, t.orden, this.estado.corrida, q.id, m.de);
@@ -208,19 +217,29 @@ export class Sala extends DurableObject {
   // ---------- Avance de la sesión ----------
 
   avanzar(desde) {
-    const { corrida, fase, indice } = this.estado, q = this.pregunta;
+    const { corrida, fase, indice } = this.estado;
     // "desde" evita que un doble clic saltee una pregunta.
     if (desde !== `${fase}:${indice}` || fase === "fin") return;
-    if (fase === "abierta") return this.cambiar({ fase: "resultados", indice });
-    if (fase === "resultados" && q.tipo === "trivia") return this.cambiar({ fase: "ranking", indice });
-
+    const paso = this.proximoPaso();
+    if (!paso.texto) return; // con tiempo definido, la ronda se cierra sola
+    if (paso.fase !== "abierta") return this.cambiar({ indice, ...paso.estado, fase: paso.fase });
     const siguiente = this.sesion.preguntas[indice + 1];
-    if (!siguiente) return this.cambiar({ fase: "fin", indice });
     if (fase === "espera") {
       const sinImagenes = this.sesion.preguntas.map((p) => JSON.parse(JSON.stringify(p, (k, v) => (k === "imagen" ? undefined : v))));
       this.sql.exec("INSERT OR REPLACE INTO corridas VALUES (?, ?, ?)", corrida, Date.now(), JSON.stringify(sinImagenes));
     }
-    this.cambiar({ fase: "abierta", indice: indice + 1, cierraEn: siguiente.tipo === "trivia" ? Date.now() + siguiente.segundos * 1000 : null });
+    this.cambiar({ fase: "abierta", indice: indice + 1, abiertaEn: Date.now(), cierraEn: siguiente.segundos ? Date.now() + siguiente.segundos * 1000 : null });
+  }
+  /** Qué viene después y qué dice el botón. Sin texto, no hay botón. */
+  proximoPaso() {
+    const { fase, indice, cierraEn, final } = this.estado, { preguntas } = this.sesion;
+    if (fase === "fin") return { texto: "Volver a presentar" };
+    if (fase === "abierta") return { fase: "resultados", texto: cierraEn && Date.now() < cierraEn + 4000 ? "" : "Cerrar ronda" };
+    const ranking = rankingDe(this.sesion), quedan = preguntas.slice(indice + 1), esTrivia = (p) => p.tipo === "trivia";
+    if (ranking === "todo" && fase === "resultados" && esTrivia(preguntas[indice]) && quedan.some(esTrivia)) return { fase: "ranking", texto: "Ver ranking parcial" };
+    if (quedan.length) return { fase: "abierta", texto: fase === "espera" ? "Empezar" : "Siguiente pregunta" };
+    if (ranking !== "no" && !final) return { fase: "ranking", estado: { final: true }, texto: "Ver ranking final" };
+    return { fase: "fin", texto: "Terminar" };
   }
   /** Abre otra corrida. La anterior queda guardada en los resultados. */
   async reiniciar() {
@@ -242,15 +261,16 @@ export class Sala extends DurableObject {
     if (fase === "abierta" && cierraEn && Date.now() >= cierraEn) this.cambiar({ fase: "resultados", indice });
   }
 
-  // ---------- Ranking: suma los puntos de todas las trivias de la corrida ----------
+  // ---------- Ranking: primero por puntos; si empatan, gana quien tardó menos en sus aciertos ----------
 
   obtenerTabla() {
     if (!this.tabla) {
-      const filas = this.sql.exec("SELECT participante, SUM(puntos) AS puntos FROM respuestas WHERE corrida = ? AND puntos IS NOT NULL GROUP BY participante", this.estado.corrida).toArray().sort((a, b) => b.puntos - a.puntos);
+      const filas = this.sql.exec("SELECT participante, SUM(puntos) AS puntos, SUM(CASE WHEN puntos > 0 THEN tiempo ELSE 0 END) AS tiempo FROM respuestas WHERE corrida = ? AND puntos IS NOT NULL GROUP BY participante", this.estado.corrida).toArray()
+        .sort((a, b) => b.puntos - a.puntos || a.tiempo - b.tiempo);
       const puestos = new Map();
-      filas.forEach((f, i) => puestos.set(f.participante, { puntos: f.puntos, puesto: i && filas[i - 1].puntos === f.puntos ? puestos.get(filas[i - 1].participante).puesto : i + 1, jugadores: filas.length }));
+      filas.forEach((f, i) => puestos.set(f.participante, { puntos: f.puntos, tiempo: f.tiempo, puesto: i && filas[i - 1].puntos === f.puntos && filas[i - 1].tiempo === f.tiempo ? puestos.get(filas[i - 1].participante).puesto : i + 1, jugadores: filas.length }));
       const primeros = filas.filter((f) => f.puntos > 0).slice(0, 5).map((f) => ({
-        puesto: puestos.get(f.participante).puesto, puntos: f.puntos,
+        puesto: puestos.get(f.participante).puesto, puntos: f.puntos, tiempo: f.tiempo,
         nombre: this.sql.exec("SELECT apodo FROM apodos WHERE corrida = ? AND participante = ?", this.estado.corrida, f.participante).toArray()[0]?.apodo ?? "Sin apodo",
       }));
       this.tabla = { puestos, primeros };
@@ -263,11 +283,14 @@ export class Sala extends DurableObject {
 
   // ---------- Qué ve cada uno ----------
 
+  vistaParticipante(participante) {
+    return { ...this.vistaPublica(), mio: this.respuestasDe(participante), ...this.puestoDe(participante) };
+  }
   vistaPublica() {
-    const { corrida, fase, indice, cierraEn } = this.estado, q = this.pregunta, s = this.sesion;
+    const { corrida, fase, indice, cierraEn, final } = this.estado, q = this.pregunta, s = this.sesion;
     const v = {
       tipo: "estado", titulo: s.titulo, codigo: s.codigo, corrida, ronda: `${corrida}:${indice}`, fase, indice, total: s.preguntas.length,
-      trivia: q?.tipo === "trivia", pideApodo: s.preguntas.some((p) => p.tipo === "trivia"), paquete: s.paquete,
+      final: Boolean(final), duracionMs: (q?.segundos ?? 0) * 1000, pideApodo: rankingDe(s) !== "no", paquete: s.paquete,
       // Mandamos cuánto falta, no la hora: el reloj de cada celular puede estar corrido.
       restanteMs: cierraEn ? Math.max(0, cierraEn - Date.now()) : null,
     };
@@ -279,9 +302,13 @@ export class Sala extends DurableObject {
         if (q.etiquetas !== "numeros") v.pregunta.valores = q.valores.map((x) => ({ texto: x.texto, ocultarTexto: q.etiquetas === "imagenes" }));
       }
       // La correcta y los resultados viajan recién al cierre: nadie puede espiarlos antes.
-      if (fase === "resultados") Object.assign(v, this.resumen(), { correcta: q.correcta ?? null });
+      if (fase === "resultados") Object.assign(v, this.resumen(), { correcta: q.correcta ?? null, aprobados: this.aprobados().map(([, t]) => t.t) });
     }
     return v;
+  }
+  /** Las ideas aprobadas que se muestran: las últimas, con la más nueva primero. */
+  aprobados() {
+    return [...this.obtenerRonda().textos].filter(([, t]) => t.estado === "aprobado").sort(([, a], [, b]) => b.orden - a.orden).slice(0, MAX_IDEAS);
   }
   resumen() {
     const r = this.obtenerRonda();
@@ -291,19 +318,25 @@ export class Sala extends DurableObject {
     const v = this.vistaPublica(), r = this.obtenerRonda(), q = this.pregunta;
     v.conectados = this.ctx.getWebSockets("participante").length;
     v.votos = r.total;
+    v.sigue = this.proximoPaso().texto;
     if (v.fase === "abierta" && q.tipo !== "trivia") Object.assign(v, this.resumen());
-    if (q?.tipo === "texto") v.aprobados = [...r.textos.values()].filter((t) => t.estado === "aprobado").sort((a, b) => a.orden - b.orden).slice(-6).map((t) => t.t);
+    if (q?.tipo === "texto") v.aprobados = this.aprobados().map(([, t]) => t.t);
     if (v.fase === "ranking") v.ranking = this.obtenerTabla().primeros;
     return v;
   }
   vistaModerador() {
-    const q = this.pregunta, r = this.obtenerRonda(), v = { tipo: "moderar", titulo: this.sesion.titulo, fase: this.estado.fase };
+    const q = this.pregunta, r = this.obtenerRonda(), { fase, indice, cierraEn, final } = this.estado;
+    const v = {
+      tipo: "moderar", titulo: this.sesion.titulo, fase, indice, final: Boolean(final), total: this.sesion.preguntas.length, votos: r.total, sigue: this.proximoPaso().texto,
+      conectados: this.ctx.getWebSockets("participante").length, restanteMs: cierraEn ? Math.max(0, cierraEn - Date.now()) : null, ronda: `${this.estado.corrida}:${indice}`,
+    };
     if (!q || !["abierta", "resultados"].includes(v.fase)) return v;
     v.pregunta = { id: q.id, tipo: q.tipo, texto: q.texto };
     if (q.tipo === "texto") {
       const pendientes = [...r.textos].filter(([, t]) => t.estado === "pendiente");
       v.pendientes = pendientes.slice(0, 30).map(([de, t]) => ({ de, t: t.t }));
       v.cuantos = pendientes.length;
+      v.aprobados = this.aprobados().map(([de, t]) => ({ de, t: t.t }));
     }
     if (q.tipo === "nube") v.palabras = [...r.palabras].map(([k, p]) => ({ ...p, oculta: r.ocultas.has(k) })).sort((a, b) => b.n - a.n).slice(0, 80);
     return v;
@@ -339,7 +372,7 @@ export class Sala extends DurableObject {
 
   imagenes(paquete) {
     if (!this.sesion?.paquete || paquete !== this.sesion.paquete) return null;
-    return JSON.stringify(Object.fromEntries(this.sesion.preguntas.map((q) => [q.id, (q.opciones ?? q.valores ?? []).map((o) => (q.tipo === "escala" && !["imagenes", "ambas"].includes(q.etiquetas) ? "" : o.imagen))])));
+    return JSON.stringify({ _fondo: this.sesion.fondo ?? "", ...Object.fromEntries(this.sesion.preguntas.map((q) => [q.id, (q.opciones ?? q.valores ?? []).map((o) => (q.tipo === "escala" && !["imagenes", "ambas"].includes(q.etiquetas) ? "" : o.imagen))])) });
   }
 
   /** Todo lo de una corrida: totales por pregunta y detalle. Los participantes salen numerados, sin apodo ni identificador. */
@@ -365,7 +398,7 @@ export class Sala extends DurableObject {
       if (!c) p.cuenta.set(k, (c = { t: p.q.tipo === "nube" ? f.valor[0].toUpperCase() + f.valor.slice(1).toLowerCase() : f.valor, n: 0, estado: ESTADOS[f.estado] }));
       c.n++;
       if (p.q.tipo !== "nube" && p.q.tipo !== "texto") texto = c.t;
-      detalle.push([numeros.get(f.participante), f.momento, p.i, texto, f.puntos]);
+      detalle.push([numeros.get(f.participante), f.momento, p.i, texto, f.puntos, f.tiempo]);
     }
     const totales = {};
     for (const [id, { q, cuenta }] of porId) {
